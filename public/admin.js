@@ -210,7 +210,8 @@ onAuthStateChanged(auth, async (user) => {
             signOut(auth);
             loginScreen.classList.remove('hidden');
             adminScreen.classList.add('hidden');
-            errorMsg.textContent = 'عذراً، هذا الحساب غير مخول بالدخول للوحة التحكم.';
+            const rejectedEmail = user.email ? ` (${user.email})` : '';
+            errorMsg.textContent = `عذراً، هذا الحساب غير مخول بالدخول للوحة التحكم${rejectedEmail}.`;
             errorMsg.classList.remove('hidden');
         }
     } else {

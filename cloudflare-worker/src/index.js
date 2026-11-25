@@ -940,7 +940,21 @@ async function handleRequest(request, env) {
         };
         console.info(JSON.stringify({ code: 'GITHUB_UPLOAD_REQUEST', ...githubRequestDiagnostics }));
 
-        const existingGithubRes = await fetch(githubUrl, {
+        // GitHub's API occasionally returns a transient 5xx under load; retry
+        // those a couple of times with a short backoff instead of failing the
+        // whole upload on a blip the next request would have sailed through.
+        const fetchGithubWithRetry = async (input, init, attempts = 3) => {
+          let lastRes = null;
+          for (let attempt = 0; attempt < attempts; attempt += 1) {
+            if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+            lastRes = await fetch(input, init);
+            if (lastRes.ok || lastRes.status < 500 || attempt === attempts - 1) return lastRes;
+            console.error(JSON.stringify({ code: 'GITHUB_TRANSIENT_ERROR', status: lastRes.status, attempt: attempt + 1 }));
+          }
+          return lastRes;
+        };
+
+        const existingGithubRes = await fetchGithubWithRetry(githubUrl, {
           headers: {
             'Accept': 'application/vnd.github+json',
             'Authorization': `Bearer ${githubToken}`,
@@ -967,7 +981,7 @@ async function handleRequest(request, env) {
         if (existingSha) githubPayload.sha = existingSha;
         console.info(JSON.stringify({ code: 'GITHUB_UPLOAD_REQUEST', ...githubRequestDiagnostics }));
 
-        const githubRes = await fetch(githubUrl, {
+        const githubRes = await fetchGithubWithRetry(githubUrl, {
           method: 'PUT',
           headers: {
             'Accept': 'application/vnd.github+json',
