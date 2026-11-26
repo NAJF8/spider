@@ -142,10 +142,23 @@ onAuthStateChanged(auth, async (user) => {
             currentAdminData = { name: 'محمد مسلم' };
         } else {
             window.isSuperAdmin = false;
+            let adminCheckFailed = false;
             try {
-                // Check admins
+                // Check admins. A flaky mobile connection can fail this read
+                // once; retry a couple of times before concluding the account
+                // truly has no admin record, so a transient drop never looks
+                // identical to a genuine "not authorized" rejection.
                 const adminRef = ref(db, `admins/${user.uid}`);
-                let adminSnap = await get(adminRef);
+                let adminSnap = null;
+                for (let attempt = 0; attempt < 3; attempt += 1) {
+                    try {
+                        adminSnap = await get(adminRef);
+                        break;
+                    } catch (readErr) {
+                        if (attempt === 2) throw readErr;
+                        await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+                    }
+                }
 
                 if (!adminSnap.exists() || !isAdminActive(adminSnap.val())) {
                     // Check pending admins securely on the server
@@ -181,6 +194,16 @@ onAuthStateChanged(auth, async (user) => {
                 }
             } catch (e) {
                 console.error("Auth check failed", e);
+                adminCheckFailed = true;
+            }
+
+            if (!isAuthorized && adminCheckFailed) {
+                signOut(auth);
+                loginScreen.classList.remove('hidden');
+                adminScreen.classList.add('hidden');
+                errorMsg.textContent = 'تعذر التحقق من صلاحية الحساب بسبب مشكلة في الاتصال. تحقق من الإنترنت وحاول تسجيل الدخول مرة أخرى.';
+                errorMsg.classList.remove('hidden');
+                return;
             }
         }
 
