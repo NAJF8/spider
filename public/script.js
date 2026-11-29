@@ -391,7 +391,7 @@ function setLanguage(next = language === 'ar' ? 'en' : 'ar') {
   renderCategories(); renderProducts(); renderBrands(); renderUpgrade(); renderBuilder();
   populateCompareFilters(); updateCompareView(); renderCart(); renderAccount();
   localizeDom();
-  if (activeProductDetailsId && $('productDetailsModal')?.classList.contains('open')) openProductDetails(activeProductDetailsId);
+  if (activeProductDetailsId && isProductDetailOpen()) openProductDetails(activeProductDetailsId, { pushHistory: false });
 }
 
 function bindAppearanceEvents() {
@@ -550,6 +550,10 @@ function setScrollLock(locked) {
   document.body.scrollTop = restoreScrollY;
   window.scrollTo({ left: 0, top: restoreScrollY, behavior: 'auto' });
   requestAnimationFrame(() => { root.style.scrollBehavior = previousScrollBehavior; });
+}
+function isProductDetailOpen() {
+  if ($('productPage') && !$('productPage').classList.contains('hidden')) return true;
+  return !!$('productDetailsModal')?.classList.contains('open');
 }
 const modal = (id, open) => {
   const element = $(id);
@@ -2527,7 +2531,7 @@ function closeCart() { const wasOpen = $('cartSidebar')?.classList.contains('ope
 // ===== Product Details Modal =====
 let activeProductGalleryIndex = 0;
 function setProductGalleryImage(index) {
-  const gallery = document.querySelector('#productDetailsBody .product-gallery');
+  const gallery = document.querySelector('#productPageBody .product-gallery, #productDetailsBody .product-gallery');
   let images = [];
   try { images = gallery?.dataset.images ? JSON.parse(gallery.dataset.images) : []; } catch { images = []; }
   if (!images.length) return;
@@ -2539,29 +2543,92 @@ function setProductGalleryImage(index) {
   if (indicator) indicator.textContent = `${activeProductGalleryIndex + 1} / ${images.length}`;
 }
 
-function openProductDetails(id) {
+// A dedicated full-page product view (#productPage) is used on the storefront
+// (index.html). Pages without it (e.g. upgrade.html's part picker) keep the
+// older productDetailsModal popup so that flow is untouched.
+let productPageScrollRestore = 0;
+function hasProductPageView() { return !!$('productPage') && !!$('homeSections'); }
+
+function showProductPage() {
+  const home = $('homeSections');
+  const page = $('productPage');
+  if (!home || !page) return;
+  if (page.classList.contains('hidden')) productPageScrollRestore = window.scrollY;
+  home.classList.add('hidden');
+  page.classList.remove('hidden');
+  window.scrollTo({ left: 0, top: 0, behavior: 'auto' });
+}
+
+function closeProductPage(options = {}) {
+  const { updateHistory = true } = options;
+  const home = $('homeSections');
+  const page = $('productPage');
+  if (!page || page.classList.contains('hidden')) return;
+  page.classList.add('hidden');
+  home?.classList.remove('hidden');
+  activeProductDetailsId = null;
+  state.pendingProductId = null;
+  clearProductSchema();
+  if (updateHistory) {
+    const currentQuery = new URLSearchParams(location.search);
+    if (currentQuery.has('product') || currentQuery.has('id')) {
+      currentQuery.delete('product');
+      currentQuery.delete('id');
+      const qStr = currentQuery.toString();
+      const nextUrl = `${location.pathname}${qStr ? `?${qStr}` : ''}${location.hash}`;
+      history.pushState(null, '', nextUrl);
+    }
+  }
+  syncSeoMetadata();
+  const restoreY = productPageScrollRestore;
+  requestAnimationFrame(() => window.scrollTo({ left: 0, top: restoreY, behavior: 'auto' }));
+}
+window.closeProductPage = closeProductPage;
+
+function openProductDetails(id, options = {}) {
+  const { pushHistory = true } = options;
   const p = state.products.find((item) => item.id === id);
   if (!p) return;
   activeProductDetailsId = id;
   activeProductGalleryIndex = 0;
+  const fullPage = hasProductPageView();
 
   const currentParams = new URLSearchParams(location.search);
   if (currentParams.get('product') !== id) {
     currentParams.set('product', id);
     const qStr = currentParams.toString();
-    history.replaceState(null, '', `${location.pathname}?${qStr}${location.hash}`);
+    const nextUrl = `${location.pathname}?${qStr}${location.hash}`;
+    if (fullPage && pushHistory) history.pushState(null, '', nextUrl);
+    else history.replaceState(null, '', nextUrl);
   }
 
   updateProductSchema(p);
   syncSeoMetadata();
 
   const specs = specificationEntries(p);
-  $('modalProductTitle').textContent = englishDigits(productName(p));
-  
+  const bodyTarget = fullPage ? $('productPageBody') : $('productDetailsBody');
+  if (!fullPage) $('modalProductTitle').textContent = englishDigits(productName(p));
+
+  if (fullPage) {
+    const breadcrumb = $('productPageBreadcrumb');
+    if (breadcrumb) {
+      const categoryName = p.category ? localizedAttribute(state.categories.find((c) => c.id === p.category)?.name) || '' : '';
+      breadcrumb.innerHTML = `
+        <a href="#top" data-product-page-home>${language === 'en' ? 'Home' : 'الرئيسية'}</a>
+        <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+        ${categoryName ? `<span>${esc(categoryName)}</span><i class="fa-solid fa-chevron-left" aria-hidden="true"></i>` : ''}
+        <span>${esc(englishDigits(productName(p)))}</span>`;
+      breadcrumb.querySelector('[data-product-page-home]')?.addEventListener('click', (event) => { event.preventDefault(); closeProductPage(); });
+    }
+    const backLabel = $('productPageBackLabel');
+    if (backLabel) backLabel.textContent = language === 'en' ? 'Back to products' : 'رجوع للمنتجات';
+    document.title = `${englishDigits(productName(p))} | سبايدر للإلكترونيات`;
+  }
+
     const productImages = (Array.isArray(p.images) ? p.images.filter(Boolean).slice(0, 5) : []).length
       ? p.images.filter(Boolean).slice(0, 5)
       : (p.image ? [p.image] : ['images/default-product.svg?v=2']);
-    $('productDetailsBody').innerHTML = `<div class="product-detail">
+    bodyTarget.innerHTML = `<div class="product-detail">
       <div class="product-gallery" data-images='${esc(JSON.stringify(productImages))}'>
         <div class="product-gallery-stage">
         <img src="${esc(productImages[0])}" alt="${esc(productName(p))}" id="productMainImage">
@@ -2588,11 +2655,11 @@ function openProductDetails(id) {
       </div>
     </div>
   </div>`;
-  $('productDetailsBody').querySelector('[data-detail-add]')?.addEventListener('click', () => { addToCart(id); modal('productDetailsModal', false); });
-  $('productDetailsBody').querySelector('[data-alert]')?.addEventListener('click', () => openAvailability(id));
-  $('productDetailsBody').querySelector('[data-favorite]')?.addEventListener('click', () => { toggleFavorite(id); openProductDetails(id); });
-  $('productDetailsBody').querySelectorAll('[data-gallery-index]').forEach((button) => button.addEventListener('click', () => setProductGalleryImage(Number(button.dataset.galleryIndex))));
-  const gallery = $('productDetailsBody').querySelector('.product-gallery');
+  bodyTarget.querySelector('[data-detail-add]')?.addEventListener('click', () => { addToCart(id); if (!fullPage) modal('productDetailsModal', false); });
+  bodyTarget.querySelector('[data-alert]')?.addEventListener('click', () => openAvailability(id));
+  bodyTarget.querySelector('[data-favorite]')?.addEventListener('click', () => { toggleFavorite(id); openProductDetails(id, { pushHistory: false }); });
+  bodyTarget.querySelectorAll('[data-gallery-index]').forEach((button) => button.addEventListener('click', () => setProductGalleryImage(Number(button.dataset.galleryIndex))));
+  const gallery = bodyTarget.querySelector('.product-gallery');
   let touchStart = null;
   gallery?.addEventListener('touchstart', (event) => {
     const touch = event.changedTouches[0];
@@ -2608,7 +2675,8 @@ function openProductDetails(id) {
     }
     touchStart = null;
   }, { passive: true });
-  modal('productDetailsModal', true);
+  if (fullPage) showProductPage();
+  else modal('productDetailsModal', true);
 }
 window.openProductDetails = openProductDetails;
 
@@ -3225,10 +3293,7 @@ function bindEvents() {
   $('checkoutForm').querySelectorAll('input[name="deliveryMethod"]').forEach((input) => input.addEventListener('change', () => updateCheckoutFulfilment()));
   bindAddressHierarchy();
 
-  $('closeProductDetailsBtn').addEventListener('click', () => modal('productDetailsModal', false));
-  $('productDetailsModal').addEventListener('click', (event) => {
-    if (event.target === $('productDetailsModal')) modal('productDetailsModal', false);
-  });
+  $('productPageBackBtn')?.addEventListener('click', () => closeProductPage());
   $('closeQuoteBtn').addEventListener('click', () => modal('quoteModal', false));
   $('closeAccountBtn').addEventListener('click', () => modal('accountModal', false));
   $('closeFavoritesBtn')?.addEventListener('click', () => modal('favoritesModal', false));
@@ -3274,6 +3339,7 @@ function bindEvents() {
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (document.body.classList.contains('catalog-filters-open')) { setCatalogFiltersOpen(false); return; }
+  if ($('productPage') && !$('productPage').classList.contains('hidden')) { closeProductPage(); return; }
   const openModal = document.querySelector('.modal-overlay.open');
   if (openModal?.id === 'productDetailsModal') modal('productDetailsModal', false);
 });
@@ -3430,9 +3496,9 @@ function loadPublicCatalog({ force = false } = {}) {
       renderCategories(); renderProducts(); renderBrands(); renderBuilder(); renderUpgrade(); populateCompareFilters(); renderCart(); renderAccount();
       if ($('searchInput')) renderSuggestions($('searchInput').value);
       if (state.pendingProductId) {
-        openProductDetails(state.pendingProductId);
-      } else if (activeProductDetailsId && $('productDetailsModal')?.classList.contains('open')) {
-        openProductDetails(activeProductDetailsId);
+        openProductDetails(state.pendingProductId, { pushHistory: false });
+      } else if (activeProductDetailsId && isProductDetailOpen()) {
+        openProductDetails(activeProductDetailsId, { pushHistory: false });
       }
       syncSeoMetadata();
     } catch (error) {
@@ -3467,9 +3533,9 @@ function loadPublicCatalog({ force = false } = {}) {
           renderCategories(); renderProducts(); renderBrands(); renderBuilder(); renderUpgrade(); populateCompareFilters(); renderCart(); renderAccount();
           if ($('searchInput')) renderSuggestions($('searchInput').value);
           if (state.pendingProductId) {
-            openProductDetails(state.pendingProductId);
-          } else if (activeProductDetailsId && $('productDetailsModal')?.classList.contains('open')) {
-            openProductDetails(activeProductDetailsId);
+            openProductDetails(state.pendingProductId, { pushHistory: false });
+          } else if (activeProductDetailsId && isProductDetailOpen()) {
+            openProductDetails(activeProductDetailsId, { pushHistory: false });
           }
           syncSeoMetadata();
           return;
@@ -3547,10 +3613,12 @@ window.addEventListener('popstate', () => {
   state.categoryPanelId = topLevelCategoryId(state.filters.category);
   renderCategories();
   renderProducts();
-  if (state.pendingProductId) {
-    openProductDetails(state.pendingProductId);
-  } else if ($('productDetailsModal')?.classList.contains('open')) {
-    modal('productDetailsModal', false);
+  const urlProductId = new URLSearchParams(location.search).get('product') || new URLSearchParams(location.search).get('id');
+  if (urlProductId) {
+    openProductDetails(urlProductId, { pushHistory: false });
+  } else if (isProductDetailOpen()) {
+    if ($('productPage') && !$('productPage').classList.contains('hidden')) closeProductPage({ updateHistory: false });
+    else modal('productDetailsModal', false);
   }
   syncSeoMetadata();
 });

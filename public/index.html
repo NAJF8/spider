@@ -208,6 +208,7 @@
 
   <!-- ===== MAIN ===== -->
   <main id="top">
+  <div id="homeSections">
 
     <!-- 1. FULL-WIDTH VIDEO HERO -->
     <section class="hero" aria-labelledby="heroKicker">
@@ -425,6 +426,20 @@
       <div id="compareResults" class="compare-results hidden"></div>
     </section>
 
+  </div>
+
+  <!-- 7. PRODUCT PAGE — full in-site page shown when a product is opened -->
+  <section class="section-pad product-page hidden" id="productPage" aria-label="تفاصيل المنتج">
+    <div class="product-page-top">
+      <button class="product-page-back" id="productPageBackBtn" type="button">
+        <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+        <span id="productPageBackLabel">رجوع للمنتجات</span>
+      </button>
+      <nav class="product-page-breadcrumb" id="productPageBreadcrumb" aria-label="مسار الصفحة"></nav>
+    </div>
+    <div id="productPageBody"></div>
+  </section>
+
   </main>
 
   <!-- Image-based comparison picker -->
@@ -553,19 +568,6 @@
         <div class="order-success-actions"><button class="btn btn-outline" id="copyWhatsappMessageBtn" type="button"><i class="fa-regular fa-copy"></i> نسخ الرسالة</button><button class="btn btn-primary" id="whatsappOrderBtn" type="button"><i class="fa-brands fa-whatsapp"></i> فتح واتساب</button></div>
         <p class="form-note" id="receiptWhatsappNote">ستُفتح رسالة نصية جاهزة في واتساب؛ فتحها لا يعني تأكيد الإرسال.</p>
       </div>
-    </div>
-  </div>
-
-  <!-- Product Details -->
-  <div class="modal-overlay" id="productDetailsModal">
-    <div class="modal-content modal-panel product-modal" role="dialog" aria-modal="true" aria-labelledby="modalProductTitle">
-      <div class="modal-head">
-        <h2 id="modalProductTitle">تفاصيل المنتج</h2>
-        <button class="icon-btn" id="closeProductDetailsBtn" type="button" aria-label="إغلاق">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
-      <div class="modal-body" id="productDetailsBody"></div>
     </div>
   </div>
 
