@@ -2588,7 +2588,13 @@ window.closeProductPage = closeProductPage;
 function openProductDetails(id, options = {}) {
   const { pushHistory = true } = options;
   const p = state.products.find((item) => item.id === id);
-  if (!p) return;
+  if (!p) {
+    if (state.pendingProductId === id && state.productsLoaded) {
+      state.pendingProductId = null;
+      closeProductPage({ updateHistory: true });
+    }
+    return;
+  }
   activeProductDetailsId = id;
   activeProductGalleryIndex = 0;
   const fullPage = hasProductPageView();
@@ -2652,12 +2658,14 @@ function openProductDetails(id, options = {}) {
            ? `<button class="btn product-add-btn" type="button" data-detail-add="${esc(p.id)}"><span class="cart-icon" aria-hidden="true"></span>${t('addToCart')}</button>`
           : `<button class="btn stock-btn" type="button" data-alert="${esc(p.id)}">${t('notify')}</button>`}
         <button class="btn btn-outline" type="button" data-favorite="${esc(p.id)}">${state.favorites.includes(p.id) ? (language === 'en' ? 'Remove from favorites' : 'إزالة من المفضلة') : (language === 'en' ? 'Add to favorites' : 'أضف للمفضلة')}</button>
+        <button class="btn btn-outline" type="button" data-share="${esc(p.id)}"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> ${language === 'en' ? 'Share' : 'مشاركة'}</button>
       </div>
     </div>
   </div>`;
   bodyTarget.querySelector('[data-detail-add]')?.addEventListener('click', () => { addToCart(id); if (!fullPage) modal('productDetailsModal', false); });
   bodyTarget.querySelector('[data-alert]')?.addEventListener('click', () => openAvailability(id));
   bodyTarget.querySelector('[data-favorite]')?.addEventListener('click', () => { toggleFavorite(id); openProductDetails(id, { pushHistory: false }); });
+  bodyTarget.querySelector('[data-share]')?.addEventListener('click', () => shareProduct(p));
   bodyTarget.querySelectorAll('[data-gallery-index]').forEach((button) => button.addEventListener('click', () => setProductGalleryImage(Number(button.dataset.galleryIndex))));
   const gallery = bodyTarget.querySelector('.product-gallery');
   let touchStart = null;
@@ -2679,6 +2687,22 @@ function openProductDetails(id, options = {}) {
   else modal('productDetailsModal', true);
 }
 window.openProductDetails = openProductDetails;
+
+async function shareProduct(p) {
+  const url = `https://spidernajaf.com/?product=${encodeURIComponent(p.id)}`;
+  const title = englishDigits(productName(p));
+  if (navigator.share) {
+    try { await navigator.share({ title, url }); } catch (e) { if (e?.name !== 'AbortError') showToast(language === 'en' ? 'Could not share.' : 'تعذرت المشاركة.'); }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast(language === 'en' ? 'Product link copied.' : 'تم نسخ رابط المنتج.');
+  } catch {
+    const wa = normalizeWhatsApp(state.settings.whatsappNumber || state.settings.whatsapp || '9647805700503');
+    if (wa) window.open(`https://wa.me/${wa}?text=${encodeURIComponent(`${title} - ${url}`)}`, '_blank', 'noopener');
+  }
+}
 
 function openAvailability(id) {
   const p = state.products.find((item) => item.id === id);
@@ -2826,7 +2850,7 @@ function renderAccount(accountMode = 'account') {
   if (!$('accountState')) return;
   updateAccountGreeting();
   const box = $('accountState');
-  if (!authUser) { state.accountMode = 'account'; box.hidden = false; box.innerHTML = `<p>${t('loginHint')}</p><button class="btn btn-google" id="googleSignInBtn" type="button"><i class="fa-brands fa-google"></i> ${t('google')}</button><button class="btn btn-outline" id="phoneRegisterBtn" type="button">${t('phoneOtp')}</button>`; $('googleSignInBtn').addEventListener('click', async () => { try { await signInWithPopup(auth, provider); } catch (e) { showToast(`${language === 'en' ? 'Google sign-in failed' : 'تعذر تسجيل Google'}: ${e.code || 'AUTH_ERROR'}`); } }); $('phoneRegisterBtn').addEventListener('click', renderPhoneRegistration); return; }
+  if (!authUser) { state.accountMode = 'account'; box.hidden = false; box.innerHTML = `<p>${t('loginHint')}</p><button class="btn btn-google" id="googleSignInBtn" type="button"><i class="fa-brands fa-google"></i> ${t('google')}</button><button class="btn btn-outline" id="phoneRegisterBtn" type="button">${t('phoneOtp')}</button>`; $('googleSignInBtn').addEventListener('click', async () => { try { await signInWithPopup(auth, provider); } catch (e) { showToast(`${language === 'en' ? 'Google sign-in failed' : 'تعذر تسجيل Google'}: ${e.code || 'AUTH_ERROR'}`); } }); $('phoneRegisterBtn').addEventListener('click', renderPhoneLogin); return; }
   box.hidden = false;
   box.innerHTML = accountProfileMarkup();
   box.insertAdjacentHTML('beforeend', `<details class="account-collapsible"><summary>رقم الهاتف <span>إضافة أو تعديل</span></summary><form class="phone-auth-form" id="phoneLinkForm"><input id="phoneLinkInput" required type="tel" dir="ltr" inputmode="tel" placeholder="07XXXXXXXXX"><input id="phoneLinkPin" required type="password" dir="ltr" placeholder="كلمة المرور"><input id="phoneLinkConfirm" required type="password" dir="ltr" placeholder="تأكيد كلمة المرور"><button class="btn btn-outline" type="submit">إضافة تسجيل الهاتف</button></form></details>`);
@@ -2844,7 +2868,16 @@ function renderPhoneRegistration() {
   const box = $('accountState');
   box.innerHTML = `<div class="auth-intro"><span class="auth-mark"><i class="fa-solid fa-spider"></i></span><div><strong>${language === 'en' ? 'Create your account' : 'أنشئ حسابك في SPIDER'}</strong><small>${language === 'en' ? 'Your details stay linked to your current account profile.' : 'بياناتك تبقى مرتبطة بملف الحساب الحالي.'}</small></div></div><div class="account-tabs auth-tabs" role="tablist"><button class="account-tab" id="phoneLoginTab" type="button" aria-selected="false">${language === 'en' ? 'Sign in' : 'تسجيل الدخول'}</button><button class="account-tab active" type="button" aria-selected="true">${language === 'en' ? 'Create account' : 'إنشاء حساب'}</button></div><form class="phone-auth-form" id="phoneRegisterForm" novalidate><label for="phoneFirstNameInput">${language === 'en' ? 'First name' : 'الاسم الأول'}</label><input id="phoneFirstNameInput" required type="text" autocomplete="given-name"><div class="field-error" data-error-for="phoneFirstNameInput"></div><label for="phoneLastNameInput">${language === 'en' ? 'Last name' : 'الاسم الأخير'}</label><input id="phoneLastNameInput" required type="text" autocomplete="family-name"><div class="field-error" data-error-for="phoneLastNameInput"></div><label for="phoneEmailInput">${language === 'en' ? 'Email' : 'البريد الإلكتروني'}</label><input id="phoneEmailInput" required type="email" dir="ltr" autocomplete="email" placeholder="name@example.com"><div class="field-error" data-error-for="phoneEmailInput"></div><label for="phoneRegisterInput">${language === 'en' ? 'Phone number' : 'رقم الهاتف'}</label><input id="phoneRegisterInput" required type="tel" dir="ltr" inputmode="tel" placeholder="07XXXXXXXXX"><div class="field-error" data-error-for="phoneRegisterInput"></div>${pinFields('registerPassword', language === 'en' ? 'Choose password' : 'اختر كلمة المرور', 'phoneRegisterPin')}<div class="field-error" data-error-for="phoneRegisterPin"></div>${pinFields('confirmPassword', language === 'en' ? 'Confirm password' : 'تأكيد كلمة المرور', 'phoneRegisterConfirm')}<div class="field-error" data-error-for="phoneRegisterConfirm"></div><button class="btn btn-primary" type="submit">${language === 'en' ? 'Create account' : 'إنشاء الحساب'}</button></form>`;
   $('phoneRegisterForm').addEventListener('submit', (event) => submitPhoneAuth(event, 'register', false));
-  bindPinInputs(box); $('phoneLoginTab').addEventListener('click', renderAccount);
+  bindPinInputs(box); $('phoneLoginTab').addEventListener('click', renderPhoneLogin);
+}
+
+function renderPhoneLogin() {
+  const box = $('accountState');
+  box.innerHTML = `<div class="auth-intro"><span class="auth-mark"><i class="fa-solid fa-spider"></i></span><div><strong>${language === 'en' ? 'Welcome back' : 'مرحباً بك من جديد'}</strong><small>${language === 'en' ? 'Sign in to continue to your account.' : 'سجّل الدخول للمتابعة إلى حسابك.'}</small></div></div><div class="account-tabs auth-tabs" role="tablist"><button class="account-tab active" type="button" aria-selected="true">${language === 'en' ? 'Sign in' : 'تسجيل الدخول'}</button><button class="account-tab" id="phoneRegisterTab" type="button" aria-selected="false">${language === 'en' ? 'Create account' : 'إنشاء حساب'}</button></div><form class="phone-auth-form" id="phoneLoginForm" novalidate><label for="phoneNumberInput">${language === 'en' ? 'Phone number' : 'رقم الهاتف'}</label><input id="phoneNumberInput" required type="tel" dir="ltr" inputmode="tel" autocomplete="tel" placeholder="07XXXXXXXXX"><div class="field-error" data-error-for="phoneNumberInput"></div>${pinFields('loginPassword', language === 'en' ? 'Password or legacy PIN' : 'كلمة المرور أو PIN القديم', 'phonePinInput')}<div class="field-error" data-error-for="phonePinInput"></div><button class="btn btn-primary" type="submit">${language === 'en' ? 'Sign in' : 'تسجيل الدخول'}</button></form><button type="button" class="account-forgot-link" id="forgotPasswordBtn">${language === 'en' ? 'Forgot your password?' : 'نسيت كلمة المرور؟'}</button>`;
+  $('phoneLoginForm').addEventListener('submit', (event) => submitPhoneAuth(event, 'login', false));
+  bindPinInputs(box);
+  $('phoneRegisterTab').addEventListener('click', renderPhoneRegistration);
+  $('forgotPasswordBtn')?.addEventListener('click', () => showToast(language === 'en' ? 'Use Google recovery or contact support for phone accounts.' : 'استخدم استعادة Google أو تواصل مع الدعم لحسابات الهاتف.'));
 }
 
 function pinFields(group, label, firstId) { return `<div class="pin-field-group"><label for="${firstId}">${label}</label><div class="password-input-wrap"><input id="${firstId}" type="password" dir="ltr" autocomplete="new-password" aria-label="${label}"><button type="button" class="password-toggle" data-password-toggle="${firstId}" aria-label="إظهار كلمة المرور"><i class="fa-solid fa-eye"></i></button></div></div>`; }
@@ -3604,6 +3637,18 @@ renderAccount();
 // after Firebase updates, so the page never opens as an empty shell.
 renderBuilder();
 localizeDom();
+
+// If the URL targets a specific product, immediately hide the homepage and
+// show the product-page shell with a skeleton so the user never sees the
+// homepage grid flash before the catalog loads.
+if (state.pendingProductId && hasProductPageView()) {
+  $('homeSections').classList.add('hidden');
+  const _ppEl = $('productPage');
+  _ppEl.classList.remove('hidden');
+  const _bl = $('productPageBackLabel');
+  if (_bl) _bl.textContent = language === 'en' ? 'Back to products' : 'رجوع للمنتجات';
+  $('productPageBody').innerHTML = `<div class="product-detail" aria-busy="true"><div class="product-skeleton" style="min-height:460px;border-radius:16px"></div><div style="display:flex;flex-direction:column;gap:14px;padding-top:8px"><div class="product-skeleton" style="height:28px;border-radius:8px;max-width:420px"></div><div class="product-skeleton" style="height:18px;border-radius:8px;max-width:200px"></div><div class="product-skeleton" style="height:36px;border-radius:8px;max-width:160px"></div><div class="product-skeleton" style="height:14px;border-radius:8px"></div><div class="product-skeleton" style="height:14px;border-radius:8px;max-width:80%"></div><div class="product-skeleton" style="height:44px;border-radius:999px;max-width:200px;margin-top:8px"></div></div></div>`;
+}
 
 window.addEventListener('popstate', () => {
   if (isCatalogFiltersOpen && window.innerWidth <= 760) {
