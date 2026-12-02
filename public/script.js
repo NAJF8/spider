@@ -2566,6 +2566,7 @@ function closeProductPage(options = {}) {
   if (!page || page.classList.contains('hidden')) return;
   page.classList.add('hidden');
   home?.classList.remove('hidden');
+  delete document.documentElement.dataset.productLoad;
   activeProductDetailsId = null;
   state.pendingProductId = null;
   clearProductSchema();

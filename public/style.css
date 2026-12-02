@@ -1,5 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
 
+/* Hide the homepage sections immediately when the URL targets a product,
+   before any JavaScript runs, to prevent a flash of homepage content. */
+html[data-product-load] #homeSections { display: none !important; }
+
 /* ===== CSS Variables ===== */
 :root {
   --spider-primary: #22a39e;
